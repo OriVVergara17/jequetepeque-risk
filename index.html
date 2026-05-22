@@ -1,0 +1,736 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Simulación SIG 3D - Cuenca Jequetepeque</title>
+    <style>
+        body { 
+            margin: 0; 
+            overflow: hidden; 
+            background: #87CEEB; /* Fondo cielo diurno por defecto */
+            font-family: 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+            color: #e0e0e0;
+        }
+        
+        /* --- PANEL DE INFORMACIÓN IZQUIERDO --- */
+        #ui-container {
+            position: absolute; 
+            top: 20px; 
+            left: 20px; 
+            width: 320px;
+            background: rgba(15, 20, 25, 0.85); 
+            backdrop-filter: blur(10px);
+            -webkit-backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.15);
+            padding: 20px; 
+            border-radius: 8px;
+            pointer-events: none;
+            box-shadow: 0 8px 24px rgba(0,0,0,0.4);
+            z-index: 10;
+        }
+        h3 { margin: 0 0 10px 0; font-size: 1.1rem; color: #64b5f6; text-transform: uppercase; border-bottom: 1px solid rgba(255,255,255,0.1); padding-bottom: 8px; }
+        .data-row { display: flex; justify-content: space-between; margin-bottom: 8px; font-size: 0.85rem; }
+        .data-label { color: #b0bec5; }
+        .data-value { font-weight: bold; color: #ffffff; text-align: right; }
+        
+        #legend { margin-top: 15px; padding-top: 15px; border-top: 1px solid rgba(255,255,255,0.1); font-size: 0.8rem; }
+        .legend-item { display: flex; align-items: center; margin-bottom: 6px; }
+        .color-box { width: 12px; height: 12px; border-radius: 2px; margin-right: 10px; }
+
+        /* --- PANEL DE CONTROLES DERECHO --- */
+        #controls-container {
+            position: absolute;
+            top: 20px;
+            right: 20px;
+            width: 340px;
+            background: rgba(15, 20, 25, 0.85);
+            backdrop-filter: blur(10px);
+            -webkit-backdrop-filter: blur(10px);
+            border: 1px solid rgba(100, 181, 246, 0.3);
+            padding: 20px;
+            border-radius: 8px;
+            box-shadow: 0 8px 24px rgba(0,0,0,0.4);
+            pointer-events: auto;
+            z-index: 10;
+        }
+        .control-group { margin-bottom: 15px; }
+        .control-group label { display: block; font-size: 0.85rem; color: #b0bec5; margin-bottom: 8px; font-weight: bold; }
+        input[type=range] { width: 100%; cursor: pointer; accent-color: #64b5f6; }
+        
+        .metric-box {
+            background: rgba(0, 0, 0, 0.5); border: 1px solid rgba(255,255,255,0.1);
+            padding: 10px; border-radius: 4px; margin-bottom: 8px;
+            display: flex; justify-content: space-between; align-items: center;
+        }
+        .metric-title { font-size: 0.75rem; color: #90a4ae; flex: 1; }
+        .metric-value { font-size: 0.95rem; font-family: monospace; font-weight: bold; color: #64b5f6; }
+        
+        .alert-safe { color: #81c784; }
+        .alert-danger { color: #e57373; font-weight: bold; text-shadow: 0 0 8px rgba(229,115,115,0.6); }
+
+        /* --- ESTILOS PARA LOS BOTONES DE VALIDACIÓN --- */
+        .btn-toggle {
+            background: #1a3a5c; color: white; border: 1px solid #64b5f6;
+            padding: 10px 12px; border-radius: 4px; cursor: pointer; width: 100%;
+            transition: all 0.3s ease; font-size: 0.8rem; font-weight: bold; margin-top: 5px;
+        }
+        .btn-toggle:hover { background: #64b5f6; color: #0a0f19; }
+        .btn-toggle.active { background: #e57373; border-color: #e57373; color: white; }
+
+        /* --- ETIQUETAS FLOTANTES (Estilo Google Earth) --- */
+        .label {
+            position: absolute;
+            background: rgba(0, 0, 0, 0.6);
+            border: 1px solid rgba(255, 255, 255, 0.3);
+            color: white;
+            padding: 4px 8px;
+            border-radius: 4px;
+            font-size: 0.75rem;
+            font-weight: bold;
+            pointer-events: none;
+            transform: translate(-50%, -100%);
+            margin-top: -10px;
+            white-space: nowrap;
+            text-shadow: 1px 1px 2px black;
+        }
+        .label::after {
+            content: ''; position: absolute; bottom: -5px; left: 50%;
+            transform: translateX(-50%);
+            border-width: 5px 5px 0; border-style: solid;
+            border-color: rgba(255, 255, 255, 0.6) transparent transparent transparent;
+        }
+
+        /* --- PANTALLA DE CARGA --- */
+        #loader {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            background: #10151a; display: flex; flex-direction: column;
+            justify-content: center; align-items: center; z-index: 9999;
+            transition: opacity 1s ease;
+        }
+        .spinner {
+            width: 50px; height: 50px; border: 4px solid rgba(100, 181, 246, 0.2);
+            border-radius: 50%; border-top-color: #64b5f6;
+            animation: spin 1s ease-in-out infinite; margin-bottom: 20px;
+        }
+        @keyframes spin { to { transform: rotate(360deg); } }
+    </style>
+
+    <!-- Mapas de importación para Three.js -->
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "https://cdn.jsdelivr.net/npm/three@0.150.1/build/three.module.js",
+                "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.150.1/examples/jsm/"
+            }
+        }
+    </script>
+</head>
+<body>
+    <div id="loader">
+        <div class="spinner"></div>
+        <div style="color: #64b5f6; font-weight: bold; margin-bottom: 5px;">Generando Entorno 3D Realista</div>
+        <div style="color: #90a4ae; font-size: 0.9rem;">Sintetizando imágenes satelitales y relieve de la cuenca Jequetepeque...</div>
+    </div>
+
+    <!-- Contenedor para las etiquetas HTML que seguirán a los objetos 3D -->
+    <div id="labels-container"></div>
+
+    <div id="ui-container">
+        <h3>Contexto Territorial</h3>
+        <div class="data-row">
+            <span class="data-label">Ubicación:</span>
+            <span class="data-value">Distrito San Bernardino,<br>Cajamarca, Perú</span>
+        </div>
+        <div class="data-row">
+            <span class="data-label">Elevación (aprox):</span>
+            <span class="data-value">400m - 1200m msnm</span>
+        </div>
+        <div class="data-row">
+            <span class="data-label">Datum Cartográfico:</span>
+            <span class="data-value">WGS84 / UTM Zona 17S</span>
+        </div>
+        
+        <div id="legend">
+            <div class="legend-item">
+                <div class="color-box" style="background: #3b6b4c;"></div>
+                <span>Llanura aluvial y vegetación ribereña</span>
+            </div>
+            <div class="legend-item">
+                <div class="color-box" style="background: #a38c6d;"></div>
+                <span>Laderas áridas y contrafuertes andinos</span>
+            </div>
+            <div class="legend-item">
+                <div class="color-box" style="background: #8d6e63;"></div>
+                <span>Partículas: Residuos Mineros (Plomo/Zinc)</span>
+            </div>
+            <div class="legend-item">
+                <div class="color-box" style="background: #4fc3f7;"></div>
+                <span>Río y Embalse (Agua Limpia)</span>
+            </div>
+        </div>
+    </div>
+
+    <div id="controls-container">
+        <h3>Simulación Hidrológica</h3>
+        
+        <div class="control-group" style="margin-top: 15px;">
+            <label>Caudal Río San Pablo (Q: <span id="val-caudal" style="color: #64b5f6;">20</span> m³/s)</label>
+            <input type="range" id="slider-caudal" min="5" max="150" value="20">
+            <div style="font-size: 0.7rem; color: #90a4ae; display: flex; justify-content: space-between; margin-top: 4px;">
+                <span>Época seca</span>
+                <span>Alerta (>45)</span>
+                <span>Colapso (>70)</span>
+            </div>
+        </div>
+
+        <div class="metric-box" style="background: rgba(100, 181, 246, 0.1);">
+            <span class="metric-title">Umbral de Arrastre (Shields)</span>
+            <span class="metric-value">τc = 0.20 N/m²</span>
+        </div>
+        <div class="metric-box">
+            <span class="metric-title">Esfuerzo de Corte Real Estimado</span>
+            <span class="metric-value" id="val-tau">τreal = 0.42 N/m²</span>
+        </div>
+        <div class="metric-box">
+            <span class="metric-title">Volumen Movilizable (PAMs)</span>
+            <span class="metric-value" id="val-volumen">0 m³</span>
+        </div>
+        
+        <div class="control-group" style="margin-top: 15px;">
+            <label>Jequetepeque-Risk (Precisión RF: 0.94)</label>
+            <div class="metric-box" style="justify-content: center; background: rgba(129, 199, 132, 0.1); border-color: #81c784;" id="alert-box">
+                <span class="metric-value alert-safe" id="val-alerta">FLUJO NORMAL - ESTABLE</span>
+            </div>
+        </div>
+
+        <div class="control-group" style="margin-top: 20px; border-top: 1px solid rgba(255,255,255,0.1); padding-top: 15px;">
+            <label>Comprobación de Error Geodésico (PDF Sec. 1)</label>
+            <button class="btn-toggle" id="btn-psad56">Simular Desfase Datum PSAD56</button>
+            <div style="font-size: 0.7rem; color: #90a4ae; margin-top: 8px; line-height: 1.3;">
+                Resolución 535-2016-MEM/DM: Desfase ΔY≈-363m, ΔX≈-256m. Observe cómo la mina se proyecta erróneamente fuera del cauce (ladera) invalidando los modelos hidráulicos.
+            </div>
+        </div>
+    </div>
+
+    <script type="module">
+        import * as THREE from 'three';
+        import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+        import { ImprovedNoise } from 'three/addons/math/ImprovedNoise.js';
+
+        // --- 1. CONFIGURACIÓN DE LA ESCENA ---
+        const scene = new THREE.Scene();
+        // Cielo diurno realista
+        scene.background = new THREE.Color(0xa0d4ff);
+        // Neblina atmosférica para simular distancia (haze) - color aéreo suave
+        scene.fog = new THREE.FogExp2(0xb6dfff, 0.004);
+
+        const camera = new THREE.PerspectiveCamera(55, window.innerWidth / window.innerHeight, 1, 1000);
+        // Posicionamiento inicial cinematográfico
+        camera.position.set(-60, 45, -60);
+
+        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+        renderer.shadowMap.enabled = true;
+        renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+        // Mapeo de tonos realista
+        renderer.toneMapping = THREE.ACESFilmicToneMapping;
+        renderer.toneMappingExposure = 1.1;
+        document.body.appendChild(renderer.domElement);
+
+        // Controles de cámara libres (Zoom, Rotación, Inclinación)
+        const controls = new OrbitControls(camera, renderer.domElement);
+        controls.enableDamping = true;
+        controls.dampingFactor = 0.05;
+        controls.maxPolarAngle = Math.PI / 2 - 0.05; // Evita mirar por debajo del suelo
+        controls.minDistance = 5;
+        controls.maxDistance = 250;
+        controls.target.set(10, 0, 10); // Mirar hacia el centro del valle
+
+        // --- 2. ILUMINACIÓN REALISTA ---
+        // Luz ambiental natural
+        const ambientLight = new THREE.AmbientLight(0xffffff, 0.4);
+        scene.add(ambientLight);
+
+        // Luz solar direccional
+        const sunLight = new THREE.DirectionalLight(0xfffaec, 1.8);
+        sunLight.position.set(-80, 100, 50); // Sol andino de media mañana
+        sunLight.castShadow = true;
+        sunLight.shadow.mapSize.width = 4096;
+        sunLight.shadow.mapSize.height = 4096;
+        sunLight.shadow.camera.near = 10;
+        sunLight.shadow.camera.far = 300;
+        const d = 100;
+        sunLight.shadow.camera.left = -d;
+        sunLight.shadow.camera.right = d;
+        sunLight.shadow.camera.top = d;
+        sunLight.shadow.camera.bottom = -d;
+        sunLight.shadow.bias = -0.0002;
+        scene.add(sunLight);
+
+        // Luz de hemisferio para rebote del cielo (azulado) y suelo (terroso)
+        const hemiLight = new THREE.HemisphereLight(0xb6dfff, 0x8a735b, 0.5);
+        scene.add(hemiLight);
+
+        // --- 3. CREACIÓN DE TEXTURA SATELITAL SINTÉTICA ---
+        // Generamos un Canvas para pintar la textura basada en elevación y ruido
+        function createSatelliteTexture() {
+            const canvas = document.createElement('canvas');
+            const size = 1024;
+            canvas.width = size;
+            canvas.height = size;
+            const ctx = canvas.getContext('2d');
+            const imgData = ctx.createImageData(size, size);
+            
+            const perlin = new ImprovedNoise();
+            
+            for (let i = 0; i < size; i++) {
+                for (let j = 0; j < size; j++) {
+                    // Mapear coordenadas a escala
+                    const nx = i / size;
+                    const ny = j / size;
+                    
+                    // Ruido para textura de suelo
+                    let n = perlin.noise(nx * 10, ny * 10, 0) * 0.5 + 0.5;
+                    n += perlin.noise(nx * 40, ny * 40, 0) * 0.25;
+                    
+                    // Base colores (Marrón árido a verde vegetación)
+                    let r, g, b;
+                    if (n < 0.4) {
+                        // Vegetación densa / fondo de quebradas
+                        r = 59; g = 107; b = 76;
+                    } else if (n < 0.6) {
+                        // Matorrales andinos
+                        r = 109; g = 117; b = 81;
+                    } else if (n < 0.8) {
+                        // Tierra seca / Laderas
+                        r = 171; g = 153; b = 120;
+                    } else {
+                        // Roca viva / crestas
+                        r = 190; g = 180; b = 160;
+                    }
+                    
+                    // Variación fina
+                    const varNoise = (Math.random() - 0.5) * 20;
+                    
+                    const index = (j * size + i) * 4;
+                    imgData.data[index] = Math.max(0, Math.min(255, r + varNoise));     // R
+                    imgData.data[index + 1] = Math.max(0, Math.min(255, g + varNoise)); // G
+                    imgData.data[index + 2] = Math.max(0, Math.min(255, b + varNoise)); // B
+                    imgData.data[index + 3] = 255;                                      // A
+                }
+            }
+            ctx.putImageData(imgData, 0, 0);
+            const tex = new THREE.CanvasTexture(canvas);
+            tex.wrapS = THREE.RepeatWrapping;
+            tex.wrapT = THREE.RepeatWrapping;
+            // Repetimos la textura para mayor detalle en la superficie
+            tex.repeat.set(4, 4); 
+            return tex;
+        }
+
+        const satTexture = createSatelliteTexture();
+
+        // --- 4. MODELADO TOPOGRÁFICO REALISTA DEL RELIEVE ---
+        const terrainWidth = 200;
+        const terrainDepth = 200;
+        const segments = 256; // Alta resolución de malla
+        const geometry = new THREE.PlaneGeometry(terrainWidth, terrainDepth, segments, segments);
+        geometry.rotateX(-Math.PI / 2);
+
+        const vertices = geometry.attributes.position.array;
+        const perlin = new ImprovedNoise();
+        
+        // Nodos del cauce principal
+        const pParedones = new THREE.Vector2(-60, -50);
+        const pChilete = new THREE.Vector2(-10, -10);
+        const pGallito = new THREE.Vector2(50, 60);
+        
+        // Función utilitaria para crear múltiples octavas de ruido (Fractal Brownian Motion)
+        function fbm(x, y, octaves = 4, persistence = 0.5, scale = 1) {
+            let total = 0;
+            let freq = scale;
+            let amp = 1;
+            let maxVal = 0;
+            for(let i=0; i<octaves; i++) {
+                total += perlin.noise(x * freq, y * freq, 0) * amp;
+                maxVal += amp;
+                amp *= persistence;
+                freq *= 2;
+            }
+            return total / maxVal;
+        }
+
+        // Esculpir la topografía
+        for (let i = 0; i < vertices.length; i += 3) {
+            const x = vertices[i];
+            const z = vertices[i + 2];
+            
+            // 1. Relieve general montañoso (Andes)
+            let y = fbm(x, z, 5, 0.45, 0.015) * 45;
+            
+            // 2. Definir el cauce del río (Distancia mínima a los segmentos del río)
+            const dist1 = distanceToLineSegment(pParedones, pChilete, new THREE.Vector2(x, z));
+            const dist2 = distanceToLineSegment(pChilete, pGallito, new THREE.Vector2(x, z));
+            const distToRiver = Math.min(dist1, dist2);
+            
+            // 3. Tallar el valle en forma de "V" suavizada y la llanura de inundación
+            const valleyWidth = 25;
+            if (distToRiver < valleyWidth) {
+                // Factor que va de 0 (en el río) a 1 (borde del valle)
+                const valleyFactor = distToRiver / valleyWidth;
+                
+                // Efecto de cañón profundo + llanura plana cerca del agua
+                const depth = Math.pow(valleyFactor, 1.5) * 30 - 25; 
+                
+                // Mezclar la montaña original con el valle esculpido
+                y = THREE.MathUtils.lerp(depth, y, valleyFactor);
+            }
+            
+            // 4. Inclinación natural desde el naciente hasta el embalse
+            const drop = (x + z) * -0.15; // Baja hacia el cuadrante positivo X,Z
+            y += drop;
+
+            // Alisar el reservorio (agua plana)
+            if (x > 35 && z > 45 && y < -20) {
+                y = -20 + fbm(x,z,2,0.5, 0.1)*2; // Lecho del lago
+            }
+
+            vertices[i + 1] = y;
+        }
+
+        // Utilidad matemática para distancia a segmento
+        function distanceToLineSegment(v, w, p) {
+            const l2 = v.distanceToSquared(w);
+            if (l2 === 0) return p.distanceTo(v);
+            let t = ((p.x - v.x) * (w.x - v.x) + (p.y - v.y) * (w.y - v.y)) / l2;
+            t = Math.max(0, Math.min(1, t));
+            const proj = new THREE.Vector2(v.x + t * (w.x - v.x), v.y + t * (w.y - v.y));
+            return p.distanceTo(proj);
+        }
+
+        geometry.computeVertexNormals();
+
+        // Material del terreno utilizando la textura satelital
+        const terrainMaterial = new THREE.MeshStandardMaterial({
+            map: satTexture,
+            roughness: 0.9,
+            metalness: 0.05,
+        });
+
+        const terrain = new THREE.Mesh(geometry, terrainMaterial);
+        terrain.receiveShadow = true;
+        terrain.castShadow = true;
+        scene.add(terrain);
+
+        // --- 5. RÍO, RESERVORIO Y DESBORDE (Dinámica de agua) ---
+        
+        // Curva geométrica del río
+        const riverPath = new THREE.CatmullRomCurve3([
+            new THREE.Vector3(-60, getElevation(-60, -50), -50), // Paredones
+            new THREE.Vector3(-35, getElevation(-35, -30), -30),
+            new THREE.Vector3(-10, getElevation(-10, -10), -10), // Chilete
+            new THREE.Vector3(20, getElevation(20, 25), 25),
+            new THREE.Vector3(45, -18, 55)                       // Ingreso a Gallito Ciego
+        ]);
+
+        function getElevation(x, z) {
+            // Aproximación rápida para colocar el tubo del río sobre el relieve
+            const dist1 = distanceToLineSegment(pParedones, pChilete, new THREE.Vector2(x, z));
+            const dist2 = distanceToLineSegment(pChilete, pGallito, new THREE.Vector2(x, z));
+            const dist = Math.min(dist1, dist2);
+            return (Math.pow(dist/25, 1.5) * 30 - 25) + ((x + z) * -0.15) + 0.5; 
+        }
+
+        // Río Normal
+        const riverGeo = new THREE.TubeGeometry(riverPath, 100, 1.2, 12, false);
+        const waterMat = new THREE.MeshStandardMaterial({
+            color: 0x4fc3f7,
+            roughness: 0.1,
+            metalness: 0.8,
+            transparent: true,
+            opacity: 0.85
+        });
+        const riverMesh = new THREE.Mesh(riverGeo, waterMat);
+        scene.add(riverMesh);
+
+        // Malla de Desborde Hídrico (Se escala con el caudal)
+        const floodGeo = new THREE.TubeGeometry(riverPath, 100, 3.5, 12, false); // Más ancho
+        const floodMat = new THREE.MeshStandardMaterial({
+            color: 0x795548, // Agua lodosa/marrón
+            roughness: 0.3,
+            metalness: 0.4,
+            transparent: true,
+            opacity: 0.0,    // Invisible inicialmente
+            depthWrite: false
+        });
+        const floodMesh = new THREE.Mesh(floodGeo, floodMat);
+        // Subimos ligeramente la malla de inundación para que pase sobre la tierra
+        floodMesh.position.y += 0.8;
+        scene.add(floodMesh);
+
+        // Superficie del Reservorio Gallito Ciego
+        const lakeGeo = new THREE.PlaneGeometry(35, 30, 32, 32);
+        lakeGeo.rotateX(-Math.PI/2);
+        const lakeMesh = new THREE.Mesh(lakeGeo, waterMat);
+        lakeMesh.position.set(50, -19.5, 60);
+        scene.add(lakeMesh);
+
+        // --- 6. PARTICULAS (RESIDUOS CONTAMINANTES) ---
+        const particleCount = 1000;
+        const pGeo = new THREE.BufferGeometry();
+        const pPos = new Float32Array(particleCount * 3);
+        const pParams = []; // Para guardar velocidades y offsets
+
+        for(let i=0; i<particleCount; i++){
+            pPos[i*3] = 0; pPos[i*3+1] = -100; pPos[i*3+2] = 0; // Ocultas inicialmente
+            pParams.push({
+                speed: Math.random() * 0.002 + 0.001,
+                offsetX: (Math.random() - 0.5) * 4,
+                offsetY: Math.random() * 0.5,
+                progress: Math.random() // Posición inicial en la curva
+            });
+        }
+        pGeo.setAttribute('position', new THREE.BufferAttribute(pPos, 3));
+        
+        // Textura esférica procedural para partículas
+        const circleCanvas = document.createElement('canvas');
+        circleCanvas.width = 32; circleCanvas.height = 32;
+        const ctxCircle = circleCanvas.getContext('2d');
+        ctxCircle.beginPath(); ctxCircle.arc(16,16,14,0,2*Math.PI);
+        ctxCircle.fillStyle = '#8d6e63'; // Marrón/Gris tóxico
+        ctxCircle.fill();
+        const particleTexture = new THREE.CanvasTexture(circleCanvas);
+
+        const pMat = new THREE.PointsMaterial({
+            size: 1.5,
+            map: particleTexture,
+            transparent: true,
+            opacity: 0.9,
+            alphaTest: 0.1,
+            depthWrite: false
+        });
+        const particles = new THREE.Points(pGeo, pMat);
+        scene.add(particles);
+
+        // --- 7. ETIQUETAS E INTERFAZ (Marcadores 3D a HTML) ---
+        const labelsData = [
+            { id: 'lbl-par', text: 'Paredones (Minería)', pos: new THREE.Vector3(-60, getElevation(-60,-50) + 5, -50), pin: null },
+            { id: 'lbl-sber', text: 'San Bernardino', pos: new THREE.Vector3(-45, getElevation(-45,-20) + 8, -20), pin: null },
+            { id: 'lbl-chi', text: 'Chilete (Confluencia)', pos: new THREE.Vector3(-10, getElevation(-10,-10) + 5, -10), pin: null },
+            { id: 'lbl-gal', text: 'Reservorio Gallito Ciego', pos: new THREE.Vector3(50, -15, 60), pin: null }
+        ];
+
+        const labelsContainer = document.getElementById('labels-container');
+        labelsData.forEach(l => {
+            const div = document.createElement('div');
+            div.className = 'label';
+            div.id = l.id;
+            div.innerText = l.text;
+            labelsContainer.appendChild(div);
+            
+            // Pin de anclaje en 3D
+            const pinMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+            const pinGeo = new THREE.CylinderGeometry(0.1, 0.1, 4);
+            const pin = new THREE.Mesh(pinGeo, pinMat);
+            pin.position.copy(l.pos);
+            pin.position.y -= 2;
+            scene.add(pin);
+            l.pin = pin; // Guardar referencia al pin 3D
+        });
+
+        function updateLabels() {
+            labelsData.forEach(l => {
+                const el = document.getElementById(l.id);
+                // Proyectar coordenadas 3D a la pantalla 2D
+                const vector = l.pos.clone().project(camera);
+                
+                // Comprobar si está detrás de la cámara
+                if(vector.z > 1) {
+                    el.style.display = 'none';
+                    return;
+                }
+                
+                const x = (vector.x * .5 + .5) * window.innerWidth;
+                const y = (vector.y * -.5 + .5) * window.innerHeight;
+                
+                el.style.display = 'block';
+                el.style.left = `${x}px`;
+                el.style.top = `${y}px`;
+            });
+        }
+
+        // --- 8. LÓGICA DE SIMULACIÓN Y EVENTOS ---
+        const sliderCaudal = document.getElementById('slider-caudal');
+        const valCaudal = document.getElementById('val-caudal');
+        const valTau = document.getElementById('val-tau');
+        const valVolumen = document.getElementById('val-volumen');
+        const alertBox = document.getElementById('alert-box');
+        const valAlerta = document.getElementById('val-alerta');
+        const btnPsad56 = document.getElementById('btn-psad56');
+        
+        let currentQ = 20;
+        let pollutionIntensity = 0; // 0 a 1
+        let isPsad56 = false;
+
+        // Comprobación Geodésica Interactiva
+        // Coordenadas WGS84 (Correctas, en el lecho del río)
+        const posWGS84 = new THREE.Vector3(-60, getElevation(-60,-50) + 5, -50);
+        // Coordenadas PSAD56 (Erróneas, desplazadas ~450m a la ladera montañosa)
+        const posPSAD56 = new THREE.Vector3(-68, getElevation(-68,-43) + 12, -43); 
+
+        btnPsad56.addEventListener('click', () => {
+            isPsad56 = !isPsad56;
+            btnPsad56.classList.toggle('active');
+            btnPsad56.innerText = isPsad56 ? "Restaurar Datum WGS84 (Real)" : "Simular Desfase Datum PSAD56";
+            
+            const targetPos = isPsad56 ? posPSAD56 : posWGS84;
+            
+            // Mover la etiqueta y el pin de Paredones
+            labelsData[0].pos.copy(targetPos);
+            labelsData[0].pin.position.copy(targetPos);
+            labelsData[0].pin.position.y -= 2;
+            
+            // Cambiar color de la etiqueta si es un error
+            document.getElementById('lbl-par').style.background = isPsad56 ? 'rgba(229, 115, 115, 0.8)' : 'rgba(0, 0, 0, 0.6)';
+            document.getElementById('lbl-par').style.borderColor = isPsad56 ? '#e57373' : 'rgba(255, 255, 255, 0.3)';
+            document.getElementById('lbl-par').innerText = isPsad56 ? 'Paredones (ERROR PSAD56)' : 'Paredones (Minería)';
+        });
+
+        sliderCaudal.addEventListener('input', (e) => {
+            currentQ = parseFloat(e.target.value);
+            valCaudal.innerText = currentQ.toFixed(1);
+            
+            // Cálculo de esfuerzo de corte (Tau) aproximando el comportamiento exponencial del río
+            const tau = 0.08 * Math.pow(1.076, currentQ);
+            valTau.innerText = `τreal = ${tau.toFixed(2)} N/m²`;
+
+            // Dinámica del Desborde Hídrico
+            // Escala visual de la malla de inundación basada en el caudal
+            const floodScale = 1 + Math.max(0, (currentQ - 30) / 40);
+            floodMesh.scale.set(floodScale, 1, floodScale);
+
+            if (currentQ >= 70) {
+                // Alerta Roja - Colapso (Basado en PDF: Q>70m3/s)
+                alertBox.style.background = 'rgba(229, 115, 115, 0.15)';
+                alertBox.style.borderColor = '#e57373';
+                valAlerta.className = 'metric-value alert-danger';
+                valAlerta.innerText = 'COLAPSO - τreal > 15.0 N/m²';
+                valVolumen.innerText = '150,000 m³';
+                valVolumen.style.color = '#e57373';
+                
+                pollutionIntensity = 1.0;
+                
+                // El agua se vuelve lodosa
+                floodMat.opacity = Math.min(0.9, (currentQ - 40) / 50);
+                waterMat.color.setHex(0x8d6e63);
+                
+            } else if (currentQ >= 45) {
+                // Alerta Naranja - Socavación
+                alertBox.style.background = 'rgba(255, 183, 77, 0.15)';
+                alertBox.style.borderColor = '#ffb74d';
+                valAlerta.className = 'metric-value';
+                valAlerta.style.color = '#ffb74d';
+                valAlerta.innerText = 'ALERTA: SOCAVACIÓN BASAL';
+                valVolumen.innerText = 'Riesgo inminente';
+                valVolumen.style.color = '#ffb74d';
+                
+                pollutionIntensity = 0.3;
+                
+                floodMat.opacity = (currentQ - 40) / 60;
+                waterMat.color.setHex(0x607d8b); // Agua turbia
+                
+            } else {
+                // Estado Normal
+                alertBox.style.background = 'rgba(129, 199, 132, 0.15)';
+                alertBox.style.borderColor = '#81c784';
+                valAlerta.className = 'metric-value alert-safe';
+                valAlerta.innerText = 'FLUJO NORMAL - ESTABLE';
+                valVolumen.innerText = '0 m³ (Contenido)';
+                valVolumen.style.color = '#ffffff';
+                
+                pollutionIntensity = 0.05;
+                
+                floodMat.opacity = 0;
+                waterMat.color.setHex(0x4fc3f7); // Agua clara
+            }
+        });
+        
+        sliderCaudal.dispatchEvent(new Event('input')); // Iniciar valores
+
+        // Quitar pantalla de carga
+        setTimeout(() => {
+            document.getElementById('loader').style.opacity = '0';
+            setTimeout(() => document.getElementById('loader').style.display = 'none', 1000);
+        }, 2000);
+
+        // --- 9. BUCLE DE ANIMACIÓN PRINCIPAL ---
+        const clock = new THREE.Clock();
+
+        function animate() {
+            requestAnimationFrame(animate);
+            const delta = clock.getDelta();
+            const time = clock.getElapsedTime();
+
+            // Animación fluida de controles
+            controls.update();
+
+            // Actualización de etiquetas HTML
+            updateLabels();
+
+            // Dinámica del fluido y partículas
+            const positions = particles.geometry.attributes.position.array;
+            const activeParticles = Math.floor(particleCount * pollutionIntensity);
+
+            // Animar nivel del agua del lago suavemente
+            lakeMesh.position.y = -19.5 + Math.sin(time * 0.5) * 0.2 + (currentQ / 100);
+
+            for (let i = 0; i < particleCount; i++) {
+                const p = pParams[i];
+                
+                if (i >= activeParticles) {
+                    positions[i*3+1] = -100; // Esconder bajo tierra
+                    continue;
+                }
+
+                // Velocidad depende del caudal (más caudal = más rápido)
+                const currentSpeed = p.speed * (1 + currentQ / 20);
+                p.progress = (p.progress + currentSpeed) % 1;
+                
+                // Si está activado PSAD56, las partículas caen desde la montaña simulando el error
+                // de lo contrario, fluyen por el río normalmente
+                let basePos = riverPath.getPointAt(p.progress);
+                if (isPsad56 && p.progress < 0.15) {
+                    // Mezclar la posición errónea de la montaña hacia el río
+                    const factorError = 1 - (p.progress / 0.15);
+                    basePos.lerp(posPSAD56, factorError);
+                }
+                
+                // Expandir la dispersión si hay desborde
+                const spreadMulti = 1 + (currentQ / 40);
+                const spreadX = p.offsetX * spreadMulti;
+                
+                // Turbulencia dinámica del agua
+                const turb = Math.sin(time * 5 + i) * 0.5 * (currentQ / 50);
+
+                positions[i*3] = basePos.x + spreadX + turb;
+                positions[i*3+1] = basePos.y + p.offsetY + Math.random() * 0.5 + (currentQ / 100); // Flotan más alto con crecida
+                positions[i*3+2] = basePos.z + spreadX - turb;
+            }
+            particles.geometry.attributes.position.needsUpdate = true;
+
+            renderer.render(scene, camera);
+        }
+
+        // Manejo de redimensionamiento
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+
+        animate();
+    </script>
+</body>
+</html>
